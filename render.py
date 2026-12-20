@@ -1,452 +1,435 @@
-"""Render entry.png: Santa's reindeer caught napping on Christmas Eve.
+#!/usr/bin/env python3
+"""One Image: Santa's Reindeer Caught Napping on the Job.
 
-Wordless picture-book scene drawn procedurally with Pillow at 3x and
-downscaled to 1024x1024. The gag, readable at a glance: a big red-nosed
-reindeer sprawled asleep in the snow, head pillowed on a gift box, harness
-half on (one strap buckled with bells, the other dangling loose in the
-snow), reins slack to the loaded sleigh waiting behind him, an alarm clock
-ringing ignored beside his ear, and Santa leaning out of the sleigh with a
-pocket watch and a mug of coffee, one eyebrow up.
+A wordless holiday-card scene drawn procedurally with Pillow:
+a red-nosed reindeer sprawled asleep in the snow on Christmas Eve,
+harness half on, alarm clock ringing ignored, while Santa waits in
+the sleigh holding out a steaming mug of coffee and a pocket watch.
+
+Rendered at 3x supersample, downscaled to 1024x1024 entry.png.
 """
 import math
 import random
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
-S = 3
-W = H = 1024
-img = Image.new("RGB", (W * S, H * S), (16, 27, 64))
+from PIL import Image, ImageDraw, ImageFilter
+
+S = 3                 # supersample factor
+W = 1024              # final size
+img = Image.new("RGB", (W * S, W * S), (16, 28, 66))
 d = ImageDraw.Draw(img, "RGBA")
 
 
-def sc(v):
-    return v * S
+def P(x, y):
+    return (x * S, y * S)
 
 
-def box(x0, y0, x1, y1):
-    return [sc(x0), sc(y0), sc(x1), sc(y1)]
-
-
-def ell(x0, y0, x1, y1, fill, outline=None, width=1):
-    d.ellipse(box(x0, y0, x1, y1), fill=fill,
-              outline=outline, width=int(sc(width)) if outline else 1)
+def ell(cx, cy, rx, ry, fill, outline=None, width=1):
+    d.ellipse([P(cx - rx, cy - ry), P(cx + rx, cy + ry)],
+              fill=fill, outline=outline, width=int(width * S))
 
 
 def circ(cx, cy, r, fill, outline=None, width=1):
-    ell(cx - r, cy - r, cx + r, cy + r, fill, outline, width)
+    ell(cx, cy, r, r, fill, outline, width)
+
+
+def line(pts, w, fill, joint=True):
+    """Thick polyline with round caps/joints, coords in 1024 space."""
+    sp = [P(x, y) for x, y in pts]
+    d.line(sp, fill=fill, width=max(1, int(w * S)), joint="curve")
+    if joint:
+        for x, y in pts:
+            circ(x, y, w / 2, fill)
 
 
 def poly(pts, fill, outline=None, width=1):
-    p = [(sc(x), sc(y)) for x, y in pts]
-    d.polygon(p, fill=fill)
-    if outline:
-        d.line(p + [p[0]], fill=outline, width=int(sc(width)), joint="curve")
+    d.polygon([P(x, y) for x, y in pts], fill=fill,
+              outline=outline, width=int(width * S))
 
 
-def line(pts, fill, width=4):
-    p = [(sc(x), sc(y)) for x, y in pts]
-    d.line(p, fill=fill, width=int(sc(width)), joint="curve")
-    for x, y in (pts[0], pts[-1]):
-        circ(x, y, width / 2, fill)
+def rrect(x0, y0, x1, y1, r, fill, outline=None, width=1):
+    d.rounded_rectangle([P(x0, y0), P(x1, y1)], radius=r * S,
+                        fill=fill, outline=outline, width=int(width * S))
 
 
-def bez(p0, p1, p2, p3=None, n=40):
+def arc(cx, cy, rx, ry, a0, a1, w, fill):
+    d.arc([P(cx - rx, cy - ry), P(cx + rx, cy + ry)], a0, a1,
+          fill=fill, width=max(1, int(w * S)))
+
+
+def bez(p0, p1, p2, n=40):
+    """Quadratic bezier sample points."""
     pts = []
     for i in range(n + 1):
         t = i / n
-        if p3 is None:
-            x = (1-t)**2*p0[0] + 2*(1-t)*t*p1[0] + t*t*p2[0]
-            y = (1-t)**2*p0[1] + 2*(1-t)*t*p1[1] + t*t*p2[1]
-        else:
-            x = (1-t)**3*p0[0] + 3*(1-t)**2*t*p1[0] + 3*(1-t)*t*t*p2[0] + t**3*p3[0]
-            y = (1-t)**3*p0[1] + 3*(1-t)**2*t*p1[1] + 3*(1-t)*t*t*p2[1] + t**3*p3[1]
+        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
+        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
         pts.append((x, y))
     return pts
 
 
-def rrect(x0, y0, x1, y1, r, fill, outline=None, width=1):
-    d.rounded_rectangle(box(x0, y0, x1, y1), radius=sc(r), fill=fill,
-                        outline=outline, width=int(sc(width)) if outline else 1)
+def rot_ell(cx, cy, rx, ry, deg, fill):
+    a = math.radians(deg)
+    pts = []
+    for i in range(48):
+        t = 2 * math.pi * i / 48
+        x, y = rx * math.cos(t), ry * math.sin(t)
+        pts.append((cx + x * math.cos(a) - y * math.sin(a),
+                    cy + x * math.sin(a) + y * math.cos(a)))
+    poly(pts, fill)
 
 
-def arc(x0, y0, x1, y1, a0, a1, fill, width=4):
-    d.arc(box(x0, y0, x1, y1), a0, a1, fill=fill, width=int(sc(width)))
+def glow(cx, cy, r, color, alpha):
+    """Soft radial glow composited under current drawing."""
+    layer = Image.new("RGBA", (W * S, W * S), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(layer)
+    ld.ellipse([P(cx - r, cy - r), P(cx + r, cy + r)],
+               fill=color + (alpha,))
+    layer = layer.filter(ImageFilter.GaussianBlur(28 * S))
+    img.paste(Image.alpha_composite(img.convert("RGBA"), layer).convert("RGB"),
+              (0, 0))
+    global d
+    d = ImageDraw.Draw(img, "RGBA")
 
 
-def font(size):
-    for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                 "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"):
-        try:
-            return ImageFont.truetype(path, int(sc(size)))
-        except Exception:
-            pass
-    return ImageFont.load_default()
-
-
-def text(x, y, s, size, fill, anchor="mm", stroke=0, stroke_fill=None):
-    d.text((sc(x), sc(y)), s, font=font(size), fill=fill, anchor=anchor,
-           stroke_width=int(sc(stroke)), stroke_fill=stroke_fill)
-
+rng = random.Random(20261220)
 
 # ---------------------------------------------------------------- sky
-for y in range(H * S):
-    t = y / (H * S)
-    if t < 0.62:
-        r = int(13 + 38 * (t / 0.62)); g = int(22 + 44 * (t / 0.62)); b = int(58 + 62 * (t / 0.62))
+for y in range(W):
+    t = y / W
+    top = (13, 24, 60)
+    mid = (27, 45, 96)
+    if t < 0.65:
+        k = t / 0.65
+        c = tuple(int(top[i] + (mid[i] - top[i]) * k) for i in range(3))
     else:
-        r, g, b = 51, 66, 120
-    d.line([(0, y), (W * S, y)], fill=(r, g, b))
+        c = mid
+    d.line([P(0, y), P(W, y)], fill=c, width=S)
 
-rng = random.Random(25)
-for _ in range(170):
-    x, y = rng.uniform(8, 1016), rng.uniform(8, 560)
-    r = rng.uniform(1.2, 3.2)
-    a = rng.randint(90, 255)
-    circ(x, y, r, (255, 248, 220, a))
-for _ in range(12):  # sparkle stars
-    x, y = rng.uniform(30, 990), rng.uniform(30, 430)
-    L = rng.uniform(5, 9)
-    line([(x - L, y), (x + L, y)], (255, 244, 200, 190), 2.2)
-    line([(x, y - L), (x, y + L)], (255, 244, 200, 190), 2.2)
+# stars
+for _ in range(260):
+    x, y = rng.uniform(0, W), rng.uniform(0, 640)
+    r = rng.choice([1.2, 1.6, 2.0, 2.6])
+    a = rng.randint(90, 230)
+    circ(x, y, r, (235, 240, 255, a))
+for _ in range(26):  # sparkle crosses
+    x, y = rng.uniform(20, W - 20), rng.uniform(20, 560)
+    s = rng.uniform(5, 9)
+    line([(x - s, y), (x + s, y)], 2, (240, 244, 255, 200))
+    line([(x, y - s), (x, y + s)], 2, (240, 244, 255, 200))
 
-# moon with warm halo, top-left (direction of travel)
-for r, a in ((118, 10), (92, 16)):
-    circ(148, 138, r, (255, 238, 190, a))
-circ(148, 138, 68, (255, 243, 205))
-circ(124, 118, 13, (238, 220, 175))
-circ(172, 162, 10, (238, 220, 175))
-circ(158, 104, 8, (240, 224, 182))
-arc(96, 92, 200, 184, 100, 255, (226, 205, 160), 5)  # crescent shading hint
+# moon, top-left
+glow(148, 148, 120, (250, 240, 200), 70)
+circ(148, 148, 68, (246, 236, 198))
+circ(126, 128, 13, (232, 218, 175))
+circ(172, 168, 10, (232, 218, 175))
+circ(160, 116, 7, (236, 224, 186))
+arc(148, 148, 52, 52, 60, 200, 4, (226, 210, 166))
 
-# distant pines
-def pine(cx, base, h, col):
-    w = h * 0.42
-    poly([(cx, base - h), (cx - w * 0.55, base - h * 0.42), (cx + w * 0.55, base - h * 0.42)], col)
-    poly([(cx, base - h * 0.78), (cx - w * 0.72, base - h * 0.18), (cx + w * 0.72, base - h * 0.18)], col)
-    poly([(cx, base - h * 0.52), (cx - w * 0.88, base), (cx + w * 0.88, base)], col)
-    # snow dusting
-    poly([(cx, base - h), (cx - w * 0.22, base - h * 0.76), (cx + w * 0.22, base - h * 0.76)],
-         (220, 235, 255, 200))
+# ---------------------------------------------------------------- distant pines + house
+def pine(cx, base, h, color):
+    w = h * 0.34
+    for i, frac in enumerate([1.0, 0.74, 0.48]):
+        yb = base - h * 0.30 * i
+        yt = base - h * (0.52 + 0.24 * i)
+        poly([(cx - w * frac, yb), (cx + w * frac, yb), (cx, yt)], color)
+    poly([(cx - w * 0.30, base - h * 0.86), (cx + w * 0.30, base - h * 0.86),
+          (cx, base - h)], (196, 216, 238))  # snowy tip
 
-for cx, base, h in ((36, 690, 300), (96, 700, 210), (962, 700, 330), (1004, 705, 230), (902, 692, 190)):
-    pine(cx, base, h, (18, 52, 62))
-for cx, base, h in ((560, 668, 130), (620, 672, 100)):
-    pine(cx, base, h, (24, 62, 74))
+
+pine(28, 668, 300, (14, 44, 52))
+pine(968, 668, 330, (14, 44, 52))
+pine(566, 662, 150, (18, 52, 62))
+pine(640, 664, 110, (18, 52, 62))
 
 # little house, far left, warm windows
-rrect(28, 560, 150, 668, 6, (74, 48, 58))
-poly([(16, 566), (89, 500), (162, 566)], (52, 34, 48))
-poly([(16, 566), (89, 500), (162, 566), (146, 566), (89, 516), (32, 566)], (235, 244, 255))
-rrect(118, 512, 140, 552, 3, (90, 60, 60))
-for i, (cx, cy, r) in enumerate(((132, 492, 11), (142, 468, 15), (156, 440, 19))):
-    circ(cx, cy, r, (235, 240, 250, 150 - i * 35))
-for wx in (48, 104):
-    rrect(wx, 592, wx + 28, 632, 4, (255, 196, 96))
-    line([(wx + 14, 592), (wx + 14, 632)], (120, 70, 40), 3)
-    line([(wx, 612), (wx + 28, 612)], (120, 70, 40), 3)
-    circ(wx + 14, 612, 34, (255, 190, 90, 36))
+rrect(38, 556, 152, 664, 4, (62, 40, 48))
+poly([(24, 562), (166, 562), (95, 500)], (44, 30, 40))
+poly([(24, 562), (166, 562), (95, 500)], None)
+line([(30, 558), (95, 502), (160, 558)], 10, (238, 244, 252))  # snow on roof
+rrect(122, 506, 142, 548, 3, (74, 48, 44))                    # chimney
+for i, (sx, sy, sr) in enumerate([(132, 492, 9), (140, 470, 12), (152, 444, 15)]):
+    circ(sx, sy, sr, (200, 212, 232, 120 - i * 25))           # smoke puffs
+for wx in (56, 108):
+    rrect(wx, 588, wx + 28, 626, 3, (255, 196, 92))
+    line([(wx + 14, 588), (wx + 14, 626)], 3, (120, 72, 40))
+    line([(wx, 607), (wx + 28, 607)], 3, (120, 72, 40))
+glow(95, 606, 66, (255, 190, 90), 46)
 
 # ---------------------------------------------------------------- snow ground
-poly(bez((-20, 672), (260, 628), (620, 650), (1044, 636)) +
-     [(1044, 1044), (-20, 1044)], (232, 240, 252))
-poly(bez((-20, 760), (300, 716), (700, 742), (1044, 726)) +
-     [(1044, 1044), (-20, 1044)], (243, 248, 255))
-# soft blue shadow drifts
-for (x0, y0, x1, y1) in ((60, 880, 420, 930), (560, 900, 980, 952), (180, 790, 560, 824)):
-    ell(x0, y0, x1, y1, (198, 216, 242, 120))
-# sleigh tracks trailing in from the right, stopping dead
-for dy in (0, 26):
-    line(bez((1020, 742 + dy), (900, 726 + dy), (800, 734 + dy), (716, 728 + dy)),
-         (190, 208, 236), 6)
-# hoofprints that wander, then stop
-for (x, y, a) in ((700, 800, 20), (652, 824, -15), (606, 806, 25), (560, 832, -10)):
-    ell(x - 13, y - 8, x + 13, y + 8, (196, 214, 240))
+ground = [(0, 656)]
+for x in range(0, W + 64, 64):
+    ground.append((x, 646 + 16 * math.sin(x / 190.0)))
+ground += [(W, W), (0, W)]
+poly(ground, (226, 236, 250))
+# drift shading
+for cx, cy, rx, ry, a in [(210, 920, 300, 46, 90), (760, 940, 330, 52, 80),
+                           (470, 1010, 420, 60, 70), (120, 760, 190, 30, 60),
+                           (880, 730, 210, 30, 55)]:
+    ell(cx, cy, rx, ry, (178, 198, 228, a))
+# warm light pool under the sleigh
+ell(798, 796, 238, 58, (255, 214, 150, 105))
+ell(798, 792, 168, 40, (255, 226, 178, 110))
+# soft shadow under reindeer
+ell(370, 878, 300, 40, (160, 182, 218, 110))
 
-# warm light pool under the sleigh lantern
-ell(560, 690, 1010, 860, (255, 196, 110, 42))
-ell(620, 710, 960, 830, (255, 205, 125, 42))
+# ---------------------------------------------------------------- gift pillow (under his chin)
+rrect(104, 736, 238, 838, 10, (24, 122, 74))
+rrect(104, 736, 238, 838, 10, None, outline=(16, 92, 56), width=3)
+line([(104, 786), (238, 786)], 16, (206, 38, 52))
+line([(171, 736), (171, 838)], 16, (206, 38, 52))
+ell(171, 736, 30, 12, (240, 244, 252))  # snow dusting on top
 
-# ---------------------------------------------------------------- sleigh (right, waiting)
-# runners
-line(bez((636, 726), (700, 756), (900, 756), (962, 726)), (212, 160, 60), 11)
-line(bez((636, 726), (612, 706), (612, 676), (640, 662)), (212, 160, 60), 11)
-circ(643, 660, 10, (212, 160, 60))
-for x in (700, 830, 930):
-    line([(x, 706), (x - 6, 742)], (180, 132, 48), 9)
-# sleigh body: curved red hull
-poly(bez((636, 592), (640, 682), (720, 716), (830, 712)) +
-     bez((830, 712), (930, 708), (972, 660), (968, 576)) +
-     bez((968, 576), (880, 606), (720, 612), (636, 592)), (178, 34, 44))
-poly(bez((636, 592), (720, 612), (880, 606), (968, 576)) +
-     bez((968, 576), (966, 606), (900, 640), (800, 642)) +
-     bez((800, 642), (700, 640), (644, 622), (636, 592)), (205, 48, 56))
-line(bez((648, 640), (760, 672), (900, 664), (956, 616)), (240, 190, 80), 7)
-# gold scroll on the hull + holly
-arc(756, 622, 816, 682, 40, 330, (240, 190, 80), 7)
-circ(786, 652, 9, (240, 190, 80))
-for dx, dy in ((-16, -8), (16, -8), (0, 14)):
-    circ(700 + dx, 648 + dy, 8, (216, 48, 58))
-ell(672, 628, 700, 646, (44, 130, 74))
-ell(700, 628, 728, 646, (44, 130, 74))
-# front curl of sleigh
-arc(606, 548, 686, 628, 90, 360, (178, 34, 44), 20)
-circ(646, 552, 15, (240, 190, 80))
-# lantern hanging at the front, glowing
-line([(646, 560), (646, 592)], (120, 84, 40), 5)
-circ(646, 622, 52, (255, 200, 100, 60))
-rrect(628, 592, 664, 650, 8, (70, 52, 40))
-rrect(634, 600, 658, 642, 6, (255, 214, 120))
-circ(646, 621, 11, (255, 246, 200))
-poly([(624, 594), (646, 578), (668, 594)], (70, 52, 40))
+# ---------------------------------------------------------------- reindeer legs (folded, behind body bottom)
+BROWN = (138, 84, 38)
+DARK = (110, 64, 28)
+HOOF = (52, 36, 30)
+line([(250, 800), (150, 838)], 52, BROWN)          # front leg folded forward
+rot_ell(128, 842, 34, 22, -8, HOOF)
+line([(520, 806), (548, 850)], 56, BROWN)          # hind leg tucked
+rot_ell(534, 862, 36, 22, 6, HOOF)
 
-# gifts piled in the sleigh (behind Santa)
-def gift(x, y, w, h, body, ribbon, tilt=0):
-    layer = Image.new("RGBA", (int(sc(w + 30)), int(sc(h + 30))), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(layer)
-    ld.rounded_rectangle([sc(15), sc(15), sc(15 + w), sc(15 + h)], radius=sc(8), fill=body)
-    ld.rectangle([sc(15 + w / 2 - 8), sc(15), sc(15 + w / 2 + 8), sc(15 + h)], fill=ribbon)
-    ld.rectangle([sc(15), sc(15 + h / 2 - 7), sc(15 + w), sc(15 + h / 2 + 7)], fill=ribbon)
-    ld.ellipse([sc(15 + w / 2 - 22), sc(2), sc(15 + w / 2 - 2), sc(20)], outline=ribbon, width=int(sc(6)))
-    ld.ellipse([sc(15 + w / 2 + 2), sc(2), sc(15 + w / 2 + 22), sc(20)], outline=ribbon, width=int(sc(6)))
-    if tilt:
-        layer = layer.rotate(tilt, expand=True, resample=Image.BICUBIC)
-    img.paste(layer, (int(sc(x)), int(sc(y))), layer)
+# ---------------------------------------------------------------- reindeer body
+ell(392, 702, 238, 132, BROWN)
+ell(392, 702, 238, 132, None, outline=DARK, width=3)
+ell(408, 764, 178, 74, (248, 232, 200))            # cream belly
+# fluffy tail at the rear
+for tx, ty, tr in [(612, 668, 26), (628, 692, 22), (606, 700, 20)]:
+    circ(tx, ty, tr, (250, 240, 222))
+circ(618, 684, 18, BROWN)
+# snow settled on his back
+ell(414, 584, 108, 30, (244, 248, 253))
+ell(360, 576, 56, 22, (250, 252, 255))
 
-gift(884, 408, 96, 84, (38, 128, 84), (240, 200, 90), -7)
-gift(700, 438, 84, 72, (52, 92, 168), (240, 120, 130), 6)
-gift(908, 492, 78, 62, (140, 62, 150), (250, 220, 120), 4)
-# sack
-ell(724, 478, 806, 576, (150, 96, 58))
-ell(748, 462, 784, 500, (170, 112, 70))
-line([(748, 492), (784, 492)], (110, 66, 36), 7)
+# saddle blanket, half-slipped toward the rear
+blanket = [(468, 606), (584, 622), (566, 736), (452, 712)]
+poly(blanket, (26, 128, 78))
+poly([(468, 606), (584, 622), (578, 668), (462, 650)], (206, 38, 52))
+for gx, gy in [(492, 686), (532, 694), (512, 656), (556, 648)]:
+    circ(gx, gy, 9, (246, 196, 84))
+
+# harness straps buckled on: collar + chest strap with gold bells
+line(bez((318, 588), (296, 700), (322, 816)), 26, (206, 38, 52))
+line(bez((452, 596), (436, 706), (458, 822)), 26, (206, 38, 52))
+for bx, by in [(306, 688), (444, 640), (440, 700), (448, 760)]:
+    circ(bx, by, 17, (250, 202, 88))
+    circ(bx - 5, by - 6, 5, (255, 236, 170))
+    line([(bx - 9, by + 8), (bx + 9, by + 8)], 4, (176, 128, 40))
+
+# the other strap: unbuckled, dangling loose in the snow
+line(bez((492, 748), (560, 838), (636, 852)), 22, (206, 38, 52))
+rrect(628, 830, 672, 872, 8, None, outline=(246, 196, 84), width=9)
+line([(650, 834), (650, 868)], 7, (246, 196, 84))
+
+# slack reins drooping in a deep sag to the sleigh front
+line(bez((466, 632), (560, 760), (656, 646)), 8, (104, 62, 34))
+line(bez((470, 668), (566, 786), (652, 676)), 8, (88, 50, 28))
+
+# ---------------------------------------------------------------- antlers (behind head)
+ANTLER = (196, 148, 96)
+def antler(base, lean):
+    bx, by = base
+    main = [(bx, by), (bx - 14 + lean, by - 90), (bx - 26 + lean, by - 180),
+            (bx - 18 + lean, by - 252)]
+    line(main, 17, ANTLER)
+    line([(bx - 12 + lean, by - 84), (bx - 62 + lean, by - 150)], 12, ANTLER)
+    line([(bx - 22 + lean, by - 168), (bx - 66 + lean, by - 228)], 11, ANTLER)
+    line([(bx - 20 + lean, by - 210), (bx + 26 + lean, by - 268)], 11, ANTLER)
+    return main
+
+
+antler((238, 592), -16)
+right_main = antler((292, 586), 34)
+
+# tiny robin asleep on the right antler
+rbx, rby = 334, 336
+rot_ell(rbx, rby, 30, 24, -18, (122, 96, 84))
+ell(rbx - 12, rby + 8, 16, 15, (216, 84, 52))       # red breast
+circ(rbx + 20, rby - 14, 15, (122, 96, 84))         # head
+poly([(rbx + 32, rby - 16), (rbx + 48, rby - 11), (rbx + 32, rby - 6)],
+     (246, 168, 60))                                # beak
+arc(rbx + 22, rby - 15, 6, 6, 20, 160, 3, (40, 30, 26))  # closed eye
+line([(rbx - 4, rby + 22), (rbx - 4, rby + 32)], 3, (90, 64, 40))
+line([(rbx + 8, rby + 22), (rbx + 8, rby + 32)], 3, (90, 64, 40))
+
+# ---------------------------------------------------------------- reindeer head
+rot_ell(300, 584, 46, 26, 28, BROWN)                # ear flopped back
+rot_ell(302, 586, 28, 15, 28, (240, 178, 168))
+ell(212, 664, 112, 92, BROWN)                       # head
+ell(212, 664, 112, 92, None, outline=DARK, width=3)
+circ(252, 592, 30, DARK)                            # tuft
+circ(222, 584, 24, DARK)
+ell(148, 688, 62, 48, (248, 232, 200))              # muzzle
+glow(102, 668, 58, (255, 70, 60), 80)               # nose glow
+circ(102, 668, 36, (232, 40, 48))                   # the red nose
+circ(90, 654, 11, (255, 150, 140))
+# closed eye with lashes
+arc(228, 648, 26, 20, 15, 165, 7, (52, 36, 30))
+for lx, ly, dx, dy in [(206, 656, -8, 10), (228, 664, 0, 12), (250, 656, 8, 10)]:
+    line([(lx, ly), (lx + dx, ly + dy)], 5, (52, 36, 30))
+circ(258, 692, 17, (240, 160, 150, 170))            # cheek blush
+# contented mouth + tongue lolling out
+arc(158, 706, 34, 24, 20, 150, 6, (120, 66, 44))
+rrect(146, 716, 182, 764, 17, (244, 138, 160))
+line([(164, 726), (164, 752)], 4, (216, 104, 130))
+
+# collar strap around the neck with a bell
+line(bez((300, 606), (282, 690), (306, 772)), 22, (206, 38, 52))
+circ(292, 706, 15, (250, 202, 88))
+circ(287, 700, 4, (255, 236, 170))
+
+# ---------------------------------------------------------------- Zzz rising from his head
+def zee(cx, cy, s, color):
+    line([(cx - s, cy - s), (cx + s, cy - s), (cx - s, cy + s),
+          (cx + s, cy + s)], s * 0.42, color)
+
+
+zee(180, 534, 15, (206, 226, 250))
+zee(92, 452, 26, (220, 236, 255))
+zee(112, 344, 40, (236, 244, 255))
+zee(398, 316, 10, (220, 236, 255))                  # robin's tiny z
+
+# ---------------------------------------------------------------- alarm clock, ringing ignored
+acx, acy = 336, 852
+for sgn in (-1, 1):                                  # motion arcs
+    arc(acx, acy - 6, 66, 66, 200 if sgn < 0 else 290,
+        250 if sgn < 0 else 340, 6, (250, 202, 88))
+    arc(acx, acy - 6, 84, 84, 205 if sgn < 0 else 295,
+        245 if sgn < 0 else 335, 5, (250, 202, 88, 170))
+line([(acx - 26, acy + 34), (acx - 36, acy + 56)], 7, (90, 60, 40))  # feet
+line([(acx + 26, acy + 34), (acx + 36, acy + 56)], 7, (90, 60, 40))
+for sgn in (-1, 1):                                  # bells on top
+    line([(acx + sgn * 18, acy - 38), (acx + sgn * 34, acy - 56)], 6, (90, 60, 40))
+    rot_ell(acx + sgn * 40, acy - 60, 20, 13, sgn * 32, (250, 202, 88))
+circ(acx, acy, 46, (206, 38, 52))
+circ(acx, acy, 37, (255, 250, 238))
+for k in range(12):
+    a = math.radians(k * 30)
+    r0 = 28 if k % 3 == 0 else 31
+    line([(acx + r0 * math.sin(a), acy - r0 * math.cos(a)),
+          (acx + 34 * math.sin(a), acy - 34 * math.cos(a))],
+         4 if k % 3 == 0 else 2.5, (70, 52, 44))
+line([(acx, acy), (acx + 3, acy - 28)], 6, (52, 36, 30))    # minute hand ~12
+line([(acx, acy), (acx - 11, acy - 17)], 7, (52, 36, 30))   # hour hand near 12
+circ(acx, acy, 5, (206, 38, 52))
+
+# ---------------------------------------------------------------- sleigh + gifts behind Santa
+# gifts piled at the back of the sleigh
+rrect(896, 428, 992, 540, 8, (24, 122, 74))
+line([(944, 428), (944, 540)], 15, (246, 196, 84))
+line([(896, 484), (992, 484)], 15, (246, 196, 84))
+for sgn in (-1, 1):
+    arc(944 + sgn * 14, 424, 15, 11, 0, 360, 6, (246, 196, 84))
+rrect(916, 524, 996, 600, 8, (128, 66, 168))
+line([(956, 524), (956, 600)], 13, (246, 196, 84))
+line([(916, 562), (996, 562)], 13, (246, 196, 84))
+
+# runners + struts
+line(bez((622, 742), (800, 786), (962, 742)), 10, (216, 164, 72))
+line([(962, 742), (978, 726)], 10, (216, 164, 72))
+for sx in (700, 812, 908):
+    line([(sx, 712), (sx - 4, 758)], 9, (216, 164, 72))
+
+# sleigh body: curved red hull with a scroll at the front
+hull = bez((646, 612), (660, 724), (800, 736), 30) + \
+       bez((800, 736), (930, 736), (958, 622), 30) + \
+       [(958, 596), (700, 584), (646, 612)]
+poly(hull, (198, 32, 44))
+line(bez((664, 648), (800, 700), (946, 636)), 7, (246, 196, 84))  # gold trim
+arc(700, 656, 26, 26, 90, 430, 9, (246, 196, 84))                  # front scroll
+arc(700, 656, 13, 13, 90, 400, 7, (246, 196, 84))
+for hx, hy in [(742, 640), (762, 648)]:                            # holly leaves
+    rot_ell(hx, hy, 15, 8, 24, (30, 140, 80))
+circ(752, 636, 7, (232, 40, 48))
+
+# lantern glowing at the front of the sleigh
+glow(648, 622, 62, (255, 196, 92), 95)
+line([(648, 578), (648, 596)], 5, (70, 48, 34))
+rrect(628, 596, 668, 650, 7, (70, 48, 34))
+rrect(636, 606, 660, 642, 5, (255, 214, 120))
+circ(648, 624, 9, (255, 240, 190))
 
 # ---------------------------------------------------------------- Santa, waiting
-# body behind sleigh hull
-ell(742, 430, 918, 640, (196, 40, 48))
-ell(786, 470, 874, 620, (214, 54, 60))          # belly
-line([(830, 470), (830, 600)], (250, 246, 238), 16)  # fur trim
-rrect(772, 548, 888, 584, 10, (52, 36, 34))     # belt
-rrect(812, 552, 850, 580, 6, None, outline=(240, 196, 84), width=7)
-# arm toward the reindeer (viewer left), extended, holding coffee out in vain
-line(bez((764, 482), (716, 484), (696, 508), (696, 534)), (196, 40, 48), 40)
-circ(696, 536, 17, (250, 246, 238))             # cuff
-circ(694, 540, 13, (246, 196, 160))             # hand
-# mug of coffee, steaming, offered toward the sleeper
-rrect(654, 528, 712, 584, 10, (44, 130, 140))
-arc(700, 538, 738, 576, 300, 80, (44, 130, 140), 9)
-ell(659, 524, 707, 540, (92, 54, 34))
-for dx in (-11, 9):
-    line(bez((683 + dx, 518), (674 + dx, 496), (692 + dx, 478), (683 + dx, 456)),
-         (240, 246, 252, 215), 5)
-circ(683, 557, 10, (250, 246, 238))             # snowflake dot on mug
-# other arm akimbo (hand on hip, viewer right)
-line(bez((896, 482), (946, 516), (942, 566), (892, 584)), (196, 40, 48), 40)
-circ(888, 586, 17, (250, 246, 238))
-circ(886, 588, 13, (246, 196, 160))
-# pocket watch dangling on its chain in front of the sleigh hull
-line(bez((856, 566), (884, 600), (890, 624), (888, 648)), (240, 196, 84), 4)
-circ(888, 666, 25, (240, 196, 84))
-circ(888, 666, 19, (252, 248, 236))
-line([(888, 666), (888, 653)], (70, 52, 40), 4)
-line([(888, 666), (899, 670)], (70, 52, 40), 4)
-circ(888, 666, 3.5, (70, 52, 40))
-# head
-circ(830, 392, 56, (246, 196, 160))
-# beard: big white cloud
-for (cx, cy, r) in ((788, 420, 34), (830, 448, 42), (872, 420, 34), (806, 452, 32), (854, 452, 32)):
-    circ(cx, cy, r, (250, 248, 244))
-ell(792, 396, 868, 446, (250, 248, 244))
-circ(830, 414, 13, (240, 160, 140))             # nose
-# moustache + flat, unimpressed mouth
-ell(796, 424, 830, 442, (255, 255, 252))
-ell(830, 424, 864, 442, (255, 255, 252))
-line([(816, 452), (844, 452)], (150, 84, 74), 5)
-# eyes looking sideways toward the reindeer (left), one brow raised
-circ(806, 392, 10, (255, 255, 255)); circ(802, 393, 5, (40, 32, 36))
-circ(848, 392, 10, (255, 255, 255)); circ(844, 393, 5, (40, 32, 36))
-line([(792, 372), (818, 364)], (250, 248, 244), 8)   # raised brow
-line([(836, 378), (862, 380)], (250, 248, 244), 8)
-circ(782, 408, 11, (244, 150, 140, 170))        # cheeks
-circ(878, 408, 11, (244, 150, 140, 170))
-# hat, flopped
-poly(bez((778, 366), (800, 300), (862, 282), (906, 318)) +
-     bez((906, 318), (930, 340), (918, 376), (884, 378)) +
-     [(778, 378)], (196, 40, 48))
-rrect(770, 356, 890, 390, 16, (250, 248, 244))
-circ(902, 372, 19, (250, 248, 244))
+# arm reaching out with the mug (behind belly edge)
+line(bez((762, 520), (712, 548), (692, 566)), 40, (198, 32, 44))
+circ(690, 568, 17, (255, 255, 255))                  # cuff
+# round belly
+ell(832, 530, 108, 104, (206, 38, 52))
+ell(832, 530, 108, 104, None, outline=(164, 26, 40), width=3)
+line([(832, 452), (832, 640)], 17, (255, 255, 255))  # white trim
+rrect(742, 556, 922, 598, 8, (52, 36, 30))           # belt
+rrect(806, 560, 858, 594, 6, None, outline=(246, 196, 84), width=9)
+# other arm + hand holding the pocket watch chain
+line(bez((916, 528), (946, 566), (928, 596)), 38, (198, 32, 44))
+circ(926, 600, 16, (255, 255, 255))
+circ(918, 612, 14, (248, 206, 178))
+line(bez((918, 618), (906, 652), (890, 668)), 4, (246, 196, 84))  # chain
+circ(886, 684, 24, (246, 196, 84))                   # pocket watch
+circ(886, 684, 18, (255, 250, 238))
+line([(886, 684), (886, 671)], 4, (52, 36, 30))
+line([(886, 684), (897, 690)], 4, (52, 36, 30))
+circ(886, 656, 6, None, outline=(246, 196, 84), width=4)
 
-# (slack reins are drawn after the reindeer so they stay visible)
+# beard + face
+ell(832, 452, 76, 84, (252, 252, 252))
+circ(776, 424, 30, (252, 252, 252))
+circ(888, 424, 30, (252, 252, 252))
+ell(832, 404, 58, 50, (248, 206, 178))               # face
+circ(832, 426, 15, (240, 150, 130))                  # nose
+circ(786, 426, 13, (244, 170, 160, 190))             # cheeks
+circ(878, 426, 13, (244, 170, 160, 190))
+# eyes glancing sideways toward the reindeer (to the left)
+for ex in (806, 856):
+    ell(ex, 398, 11, 12, (255, 255, 255))
+    circ(ex - 6, 400, 5.5, (40, 30, 26))
+arc(806, 380, 15, 9, 200, 340, 7, (205, 208, 216))   # brow, flat
+arc(856, 370, 15, 10, 200, 340, 7, (205, 208, 216))  # brow raised
+line([(814, 456), (850, 456)], 6, (150, 84, 70))     # flat unimpressed mouth
+ell(832, 444, 30, 12, (252, 252, 252))               # moustache over mouth top
+line([(814, 458), (850, 458)], 6, (150, 84, 70))
+# hat
+poly(bez((764, 372), (790, 296), (866, 300), 24) +
+     bez((866, 300), (912, 306), (900, 372), 24) + [(764, 372)],
+     (206, 38, 52))
+rrect(756, 356, 908, 388, 16, (255, 255, 255))       # brim
+circ(912, 350, 21, (255, 255, 255))
+circ(912, 350, 21, None, outline=(214, 222, 236), width=3)                  # pompom
 
-# ---------------------------------------------------------------- gift-box pillow
-gift(96, 712, 216, 104, (38, 128, 84), (216, 48, 58), 3)
+# steaming mug of coffee held out toward the reindeer
+for sx in (664, 686):
+    line(bez((sx, 528), (sx - 9, 504), (sx + 2, 478), 24), 5,
+         (240, 246, 255, 210))
+rrect(640, 534, 700, 592, 10, (28, 128, 140))
+arc(702, 563, 15, 17, -80, 80, 8, (28, 128, 140))   # handle
+ell(670, 536, 30, 8, (92, 56, 34))                   # coffee surface
+circ(670, 564, 11, (240, 248, 250))                  # mug spot
+circ(700, 576, 13, (248, 206, 178))                  # fingers on handle
 
-# ---------------------------------------------------------------- reindeer, sprawled asleep
-BROWN = (154, 94, 54); DARK = (122, 70, 40); CREAM = (246, 224, 190)
-# tail, fluffy, at rear (right side of body)
-for (cx, cy, r) in ((592, 644, 30), (610, 672, 26), (584, 680, 24)):
-    circ(cx, cy, r, CREAM)
-# far legs (darker), folded under
-line(bez((500, 800), (452, 842), (398, 852), (348, 844)), DARK, 38)
-ell(310, 826, 364, 862, (66, 46, 40))           # hoof
-# body: big rounded loaf, ending clear of the sleigh so reins can sag
-ell(190, 580, 616, 840, BROWN)
-ell(190, 580, 616, 776, (166, 104, 62))
-# cream belly, lower and smaller so the brown body reads first
-ell(272, 716, 540, 842, CREAM)
-ell(312, 740, 500, 840, (252, 236, 208))
-# near hind leg: thigh over the belly, cannon flopped up, hoof in the air
-ell(452, 700, 580, 812, BROWN)
-line(bez((540, 780), (566, 816), (560, 846), (530, 858)), BROWN, 40)
-ell(488, 838, 548, 876, (66, 46, 40))           # hind hoof flopped on the snow
-line([(516, 842), (518, 872)], (40, 28, 24), 5)
-# near front leg stretched out in front of the pillow, hoof flopped
-line(bez((302, 782), (244, 824), (192, 840), (144, 836)), BROWN, 44)
-ell(100, 814, 162, 858, (66, 46, 40))
-line([(128, 818), (132, 854)], (40, 28, 24), 5)
-# second front leg tucked beside it
-line(bez((330, 806), (292, 842), (252, 856), (216, 852)), DARK, 36)
-ell(182, 834, 236, 870, (66, 46, 40))
-# half-slipped saddle blanket on the back, sliding off the rear
-poly([(414, 590), (552, 598), (586, 696), (500, 720), (438, 672)], (44, 130, 74))
-poly([(414, 590), (552, 598), (566, 644), (432, 638)], (216, 48, 58))
-for x in (456, 500, 540):
-    circ(x, 672, 9, (240, 200, 90))
-line([(438, 672), (500, 720)], (240, 200, 90), 6)
-# snow settled on his back (he has been out a while)
-ell(300, 566, 500, 606, (240, 247, 255))
-ell(340, 556, 452, 592, (250, 252, 255))
+# ---------------------------------------------------------------- foreground bits
+# dropped carrot
+poly([(512, 946), (596, 906), (606, 922), (528, 960)], (244, 128, 48))
+for dx, dy in [(14, -16), (24, -6), (10, 4)]:
+    line([(600, 914), (600 + dx, 914 + dy)], 6, (44, 160, 84))
+line([(548, 928), (558, 940)], 4, (214, 100, 34))
+# fallen gift in the snow
+rot_ell(0, 0, 1, 1, 0, (0, 0, 0, 0))
+gx, gy, ga = 884, 920, math.radians(-9)
+def rot_pt(x, y):
+    return (gx + x * math.cos(ga) - y * math.sin(ga),
+            gy + x * math.sin(ga) + y * math.cos(ga))
+poly([rot_pt(-52, -36), rot_pt(52, -36), rot_pt(52, 36), rot_pt(-52, 36)],
+     (40, 76, 168))
+line([rot_pt(0, -36), rot_pt(0, 36)], 15, (246, 196, 84))
+line([rot_pt(-52, 0), rot_pt(52, 0)], 15, (246, 196, 84))
+for sgn in (-1, 1):
+    bx, by = rot_pt(sgn * 15, -44)
+    arc(bx, by, 14, 10, 0, 360, 6, (246, 196, 84))
+ell(884, 962, 74, 14, (178, 198, 228, 90))
 
-# neck into head resting on the pillow
-line(bez((300, 660), (262, 646), (238, 640), (214, 646)), BROWN, 92)
-# antlers first (behind head): big branching, snow on top
-ANT = (202, 156, 108)
-def antler(base, lean):
-    """One clean branching antler sweeping up and outward, tines up."""
-    bx, by = base
-    main = bez((bx, by), (bx + 10 * lean, by - 96),
-               (bx + 44 * lean, by - 176), (bx + 96 * lean, by - 228))
-    line(main, ANT, 16)
-    for t, ln in ((0.30, 66), (0.52, 80), (0.74, 68)):
-        i = int(t * (len(main) - 1)); px, py = main[i]
-        tip = (px - 26 * lean, py - ln)
-        line(bez((px, py), (px - 20 * lean, py - ln * 0.55), tip), ANT, 11)
-    # brow tine forward over the face
-    line(bez((bx, by - 14), (bx - 38 * lean, by - 40), (bx - 54 * lean, by - 88)), ANT, 11)
+# gentle falling snow over everything
+for _ in range(150):
+    x, y = rng.uniform(0, W), rng.uniform(0, W)
+    circ(x, y, rng.choice([2.0, 2.8, 3.6]), (255, 255, 255, rng.randint(70, 170)))
 
-antler((282, 578), 1)     # far antler, sweeping back over the body
-antler((232, 582), -1)    # near antler, sweeping forward
-# tiny robin asleep on the far antler's top tine, its own tiny z
-circ(352, 402, 21, (120, 96, 84))
-circ(342, 414, 15, (216, 84, 62))
-circ(370, 390, 13, (120, 96, 84))
-poly([(382, 388), (396, 394), (382, 400)], (240, 170, 60))
-arc(362, 384, 380, 398, 20, 160, (52, 40, 36), 3.5)
-line([(348, 422), (348, 434)], (90, 64, 44), 4)
-line([(360, 422), (360, 434)], (90, 64, 44), 4)
-text(404, 360, "z", 30, (210, 228, 255), stroke=2, stroke_fill=(40, 60, 110))
-
-# head, sideways on the pillow
-ell(118, 566, 330, 730, BROWN)
-ell(118, 566, 300, 680, (166, 104, 62))
-# muzzle, cream, pointing left-down
-ell(84, 624, 224, 724, CREAM)
-ell(96, 640, 196, 714, (252, 236, 208))
-# big glowing red nose
-circ(112, 662, 34, (226, 44, 52))
-circ(112, 662, 52, (255, 90, 90, 46))
-circ(100, 650, 11, (255, 170, 160))
-# mouth: slack smile, tongue lolling out sideways onto the pillow
-arc(118, 664, 200, 726, 5, 140, (90, 52, 36), 6)
-ell(148, 698, 184, 742, (244, 130, 150))
-line([(166, 706), (166, 734)], (216, 96, 120), 4)
-circ(150, 676, 6, (120, 76, 52))                # nostril
-# closed eye: big peaceful curve + lashes, cheek blush
-arc(192, 602, 262, 654, 12, 168, (52, 34, 26), 8)
-for dx in (204, 227, 250):
-    line([(dx, 642), (dx - 5, 656)], (52, 34, 26), 5)
-circ(240, 672, 17, (244, 150, 140, 150))
-# ear flopped back, clear of the eye
-ell(254, 532, 344, 604, DARK)
-ell(278, 552, 324, 588, (226, 160, 150))
-# forelock tuft
-for (cx, cy, r) in ((238, 566, 20), (266, 574, 17), (214, 578, 15)):
-    circ(cx, cy, r, DARK)
-# breath puff from nostril
-for (cx, cy, r, a) in ((66, 690, 12, 170), (46, 706, 17, 120), (24, 726, 22, 80)):
-    circ(cx, cy, r, (240, 246, 252, a))
-
-# ---------------------------------------------------------------- harness, half on
-# buckled chest strap with bells (the half that made it on)
-line(bez((452, 600), (430, 680), (428, 760), (452, 824)), (196, 40, 48), 30)
-line(bez((452, 600), (430, 680), (428, 760), (452, 824)), (216, 56, 64), 18)
-for (cx, cy) in ((444, 648), (436, 706), (440, 764)):
-    circ(cx, cy, 17, (240, 196, 84))
-    arc(cx - 12, cy - 4, cx + 12, cy + 14, 20, 160, (160, 112, 40), 4)
-    circ(cx, cy + 8, 4, (120, 84, 32))
-# collar strap around neck, twisted
-line(bez((318, 612), (300, 676), (306, 738), (336, 782)), (196, 40, 48), 24)
-circ(310, 700, 15, (240, 196, 84))
-arc(298, 696, 322, 714, 20, 160, (160, 112, 40), 4)
-# the other strap: unbuckled, dangling loose into the snow with its buckle
-line(bez((486, 736), (520, 800), (566, 842), (626, 848)), (196, 40, 48), 20)
-line(bez((486, 736), (520, 800), (566, 842), (626, 848)), (216, 56, 64), 11)
-rrect(618, 826, 662, 866, 8, None, outline=(240, 196, 84), width=9)
-line([(640, 826), (640, 866)], (240, 196, 84), 6)
-# loose strap end flopped on snow near front leg
-line(bez((336, 782), (300, 830), (252, 852), (206, 850)), (196, 40, 48), 16)
-# slack reins: from the harness, drooping in a deep sag to the sleigh front
-line(bez((466, 612), (540, 706), (600, 720), (648, 624)), (122, 74, 44), 8)
-line(bez((458, 644), (530, 742), (596, 752), (646, 652)), (104, 62, 38), 7)
-circ(466, 612, 9, (240, 196, 84))
-circ(648, 624, 9, (240, 196, 84))
-
-# ---------------------------------------------------------------- alarm clock, ringing, ignored
-for r in (58, 78):
-    arc(330 - r, 838 - r, 330 + r, 838 + r, 200, 290, (255, 214, 120, 200), 6)
-    arc(330 - r, 838 - r, 330 + r, 838 + r, 250, 340, (255, 214, 120, 200), 6)
-circ(330, 838, 44, (216, 48, 58))
-circ(330, 838, 36, (252, 248, 236))
-for ang in range(0, 360, 30):
-    x1 = 330 + 29 * math.sin(math.radians(ang)); y1 = 838 - 29 * math.cos(math.radians(ang))
-    x2 = 330 + 33 * math.sin(math.radians(ang)); y2 = 838 - 33 * math.cos(math.radians(ang))
-    line([(x1, y1), (x2, y2)], (90, 64, 52), 3.5)
-line([(330, 838), (330, 814)], (52, 40, 36), 6)      # hour hand at 12: go time
-line([(330, 838), (350, 848)], (52, 40, 36), 5)
-circ(330, 838, 5, (216, 48, 58))
-ell(288, 788, 322, 812, (240, 196, 84))              # bells
-ell(338, 788, 372, 812, (240, 196, 84))
-line([(306, 800), (318, 818)], (160, 112, 40), 6)
-line([(354, 800), (342, 818)], (160, 112, 40), 6)
-line([(306, 876), (296, 894)], (120, 84, 52), 7)     # feet in snow
-line([(354, 876), (364, 894)], (120, 84, 52), 7)
-ell(282, 886, 378, 906, (240, 247, 255))
-
-# ---------------------------------------------------------------- Zzz, rising big, clear of the antlers
-text(62, 522, "Z", 48, (214, 232, 255), stroke=3, stroke_fill=(38, 58, 108))
-text(84, 436, "Z", 74, (226, 240, 255), stroke=4, stroke_fill=(38, 58, 108))
-text(122, 326, "Z", 108, (240, 248, 255), stroke=5, stroke_fill=(38, 58, 108))
-
-# foreground: drifts, a dropped carrot, a fallen gift, hoofprints to nowhere
-ell(-90, 930, 330, 1060, (226, 237, 250))
-ell(700, 946, 1120, 1070, (226, 237, 250))
-poly([(478, 958), (552, 924), (566, 940), (500, 972)], (238, 128, 52))   # carrot
-for (x, y) in ((580, 918), (588, 934), (574, 946)):
-    line([(560, 934), (x, y)], (58, 150, 84), 6)
-gift(806, 872, 92, 70, (52, 92, 168), (240, 200, 90), 9)
-for (x, y) in ((640, 884), (596, 912), (548, 890)):
-    ell(x - 14, y - 8, x + 14, y + 8, (196, 214, 240))
-
-# falling snow, foreground
-for _ in range(130):
-    x, y = rng.uniform(6, 1018), rng.uniform(6, 1018)
-    circ(x, y, rng.uniform(2, 5), (255, 255, 255, rng.randint(90, 210)))
-
-# vignette warmth
-vig = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
-vd = ImageDraw.Draw(vig)
-vd.ellipse(box(-260, -260, 1284, 1284), outline=(10, 16, 44, 120), width=int(sc(220)))
-vig = vig.filter(ImageFilter.GaussianBlur(sc(60)))
-img.paste(Image.alpha_composite(img.convert("RGBA"), vig).convert("RGB"), (0, 0))
-
-out = img.resize((W, H), Image.LANCZOS)
+out = img.resize((W, W), Image.LANCZOS)
 out.save("entry.png", optimize=True)
-print("wrote entry.png")
+print("wrote entry.png", out.size)

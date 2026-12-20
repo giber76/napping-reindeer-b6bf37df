@@ -1,16 +1,17 @@
-"""Entry program: write the napping-reindeer picture to the output.
-
-Python 3, standard library only. Deterministic: every run writes the
-identical bytes of entry.png (rendered locally by render.py, which
-draws the whole scene procedurally with Pillow).
-"""
+#!/usr/bin/env python3
+"""Copy the finished entry image to the make.fun output directory."""
 import os
 import shutil
-import sys
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-os.makedirs(OUT, exist_ok=True)
-shutil.copyfile(os.path.join(HERE, "entry.png"),
-                os.path.join(OUT, "entry.png"))
-print("wrote entry.png", file=sys.stderr)
+
+def main() -> None:
+    src = Path(__file__).resolve().parent / "entry.png"
+    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, out_dir / "entry.png")
+    print(f"wrote {out_dir / 'entry.png'}")
+
+
+if __name__ == "__main__":
+    main()
